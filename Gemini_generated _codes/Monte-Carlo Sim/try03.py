@@ -38,6 +38,7 @@ def run_monte_carlo():
 
     # Drop missing data
     prices = prices.dropna()
+    prices = prices[tickers]  # yfinance returns columns alphabetically; keep declared order
     print("Data download successful.")
 
     # Calculate logarithmic returns

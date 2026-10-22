@@ -13,7 +13,7 @@ def optimize_weights():
     end_date = '2026-01-01'
 
     print(f"Downloading data for {len(tickers)} stocks...")
-    data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=True)['Close']
+    data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=True)['Close'][tickers]  # yfinance returns columns alphabetically; keep declared order
 
     # Calculate daily returns and covariance
     returns = data.pct_change().dropna()

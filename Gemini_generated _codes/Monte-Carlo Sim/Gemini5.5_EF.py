@@ -35,6 +35,7 @@ def plot_simulation_matched_frontier():
     except:
         prices = data
     prices = prices.dropna()
+    prices = prices[all_tickers]  # yfinance returns columns alphabetically; keep declared order
     returns = prices.pct_change().dropna()
 
     cov_matrix = returns.cov()

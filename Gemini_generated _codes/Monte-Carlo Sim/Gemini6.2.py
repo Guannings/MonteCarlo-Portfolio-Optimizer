@@ -35,6 +35,7 @@ def run_final_super_sim():
     except:
         prices = data
     prices = prices.dropna()
+    prices = prices[all_tickers]  # yfinance returns columns alphabetically; keep declared order
     returns = prices.pct_change().dropna()
     print("Data Ready.\n")
 

@@ -26,6 +26,7 @@ def run_colorful_elite_sim():
     except KeyError:
         prices = data
     prices = prices.dropna()
+    prices = prices[all_tickers]  # yfinance returns columns alphabetically; keep declared order
     returns = prices.pct_change().dropna()
     print("Data Ready.\n")
 

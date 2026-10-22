@@ -28,6 +28,7 @@ def run_balanced_elite_portfolio():
         prices = data
 
     prices = prices.dropna()
+    prices = prices[all_tickers]  # yfinance returns columns alphabetically; keep declared order
     returns = prices.pct_change().dropna()
     print("Data Ready.\n")
 

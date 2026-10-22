@@ -35,22 +35,26 @@ def run_final_super_sim():
     except:
         prices = data
     prices = prices.dropna()
+    # yfinance returns columns in ALPHABETICAL order (AGG, BTC-USD, GLDM, QQQ, SPYM, VEA),
+    # not in the order of all_tickers. Every bound, guardrail and label below is indexed
+    # by position in all_tickers, so the columns must be re-ordered to match.
+    prices = prices[all_tickers]
     returns = prices.pct_change().dropna()
     print("Data Ready.\n")
 
-    # 2. OPTIMIZATION (Target Vol 14% + Diversity)
-    print("Optimizing: Target Volatility 14% with Broad Diversification...")
+    # 2. OPTIMIZATION (Target Vol 18% + Diversity)
+    TARGET_VOL = 0.18
+    print(f"Optimizing: Target Volatility {TARGET_VOL:.0%} with Broad Diversification...")
 
     cov_matrix = returns.cov()
-    mean_returns = returns.mean()
+    mean_returns = returns.mean().to_numpy()
     rf_rate = 0.035
-    TARGET_VOL = 0.18
 
     # Objective: Maximize Return
     def get_return(weights):
         return -np.sum(mean_returns * weights) * 252
 
-    # Constraint: Volatility <= 14%
+    # Constraint: Volatility <= TARGET_VOL
     def check_volatility(weights):
         port_vol = np.sqrt(np.dot(weights.T, np.dot(cov_matrix, weights))) * np.sqrt(252)
         return TARGET_VOL - port_vol
@@ -74,18 +78,37 @@ def run_final_super_sim():
             # It is a Stock: Force 3% Minimum
             bounds.append((0.03, 0.96))
         elif i < n_stocks + n_bonds:
-            # It is a Bond: least 2%
+            # It is a Bond: pinned at exactly 2% (lower == upper bound)
             bounds.append((0.02, 0.02))
         elif i < n_stocks + n_bonds + n_gold:
-            # It is Gold: least 2%
+            # It is Gold: pinned at exactly 2% (lower == upper bound)
             bounds.append((0.02, 0.02))
         else:
             # It is Crypto: 3% to 8%
             bounds.append((0.03, 0.08))
     bounds = tuple(bounds)
 
+    # Feasibility check first: the guardrails force 88-93% into equities + 3-8% into crypto,
+    # so there is a floor on how low the portfolio volatility can go. If TARGET_VOL is below
+    # that floor the max-return problem has no solution and SLSQP silently returns a
+    # non-converged (and mislabelled as "final") allocation.
+    def get_volatility(weights):
+        return np.sqrt(np.dot(weights.T, np.dot(cov_matrix, weights))) * np.sqrt(252)
+
     init_guess = [1 / n_assets] * n_assets
-    res = minimize(get_return, init_guess, method='SLSQP', bounds=bounds, constraints=cons, tol=1e-10)
+    min_vol_res = minimize(get_volatility, init_guess, method='SLSQP', bounds=bounds,
+                           constraints=cons[:1] + cons[2:], tol=1e-10)
+    min_vol = get_volatility(min_vol_res.x)
+    if min_vol > TARGET_VOL + 1e-6:
+        print(f"\nERROR: TARGET_VOL = {TARGET_VOL:.1%} is not achievable under the current guardrails.")
+        print(f"       The lowest volatility these constraints allow is {min_vol:.2%}.")
+        print("       Raise TARGET_VOL or loosen the equity / crypto minimums, then re-run.")
+        return
+
+    # Start the return maximisation from the min-vol portfolio, which is guaranteed feasible.
+    res = minimize(get_return, min_vol_res.x, method='SLSQP', bounds=bounds, constraints=cons, tol=1e-10)
+    if not res.success:
+        print(f"WARNING: optimizer did not converge: {res.message}")
     final_weights = res.x
 
     # 3. PRINT WEIGHTS
@@ -116,22 +139,29 @@ def run_final_super_sim():
     print("=" * 55)
 
     # 4. MONTE CARLO SIMULATION
-    print("\nRunning 1000000 Simulations...")
     n_sims = 1000000
     n_days = 252 * 5
+    print(f"\nRunning {n_sims:,} Simulations...")
 
-    port_ret = np.dot(final_weights, returns.mean())
-    port_cov = np.dot(final_weights.T, np.dot(returns.cov(), final_weights))
+    port_ret = np.dot(final_weights, mean_returns)
+    port_cov = np.dot(final_weights.T, np.dot(cov_matrix, final_weights))
     port_std = np.sqrt(port_cov)
 
     drift = port_ret - 0.5 * port_cov
-    Z = np.random.normal(0, 1, (n_days, n_sims))
-    daily_growth = np.exp(drift + port_std * Z)
 
-    price_paths = np.zeros((n_days + 1, n_sims))
+    # GBM paths built in ONE (n_days + 1, n_sims) array, step by step in place:
+    # Z -> drift + sigma*Z -> exp(...) -> cumprod -> * starting value.
+    # Same math as before, but a single ~10 GB buffer at n_sims = 1,000,000
+    # instead of three (Z, daily_growth, price_paths) and no Python loop.
+    rng = np.random.default_rng()
+    price_paths = np.empty((n_days + 1, n_sims))
     price_paths[0] = total_val
-    for t in range(1, n_days + 1):
-        price_paths[t] = price_paths[t - 1] * daily_growth[t - 1]
+    rng.standard_normal((n_days, n_sims), out=price_paths[1:])
+    price_paths[1:] *= port_std
+    price_paths[1:] += drift
+    np.exp(price_paths[1:], out=price_paths[1:])
+    np.cumprod(price_paths[1:], axis=0, out=price_paths[1:])
+    price_paths[1:] *= total_val
 
     ending_values = price_paths[-1]
 
@@ -229,7 +259,7 @@ def run_final_super_sim():
             print(f"{t:<10} {a_type:<15} {w:>10.2%}      {investment_per_asset:,.0f} TWD")
 
     print("=" * 55)
-    print("\nNOTE: As you mentioned, your broker may restrict trading for some assets like TLT and GLDM.")
+    print("\nNOTE: Your broker may restrict trading or fractional sizing for some of these assets.")
     print("You will need to decide how to handle those allocations.")
 
 

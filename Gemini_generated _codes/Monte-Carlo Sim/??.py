@@ -27,6 +27,7 @@ def run_defensive_replica_sim_predicted():
     except:
         prices = data
     prices = prices.dropna()
+    prices = prices[tickers]  # yfinance returns columns alphabetically; keep declared order
     returns = prices.pct_change().dropna()
     print("Data Ready.\n")
 
