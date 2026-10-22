@@ -46,6 +46,16 @@ def run_final_super_sim():
     TARGET_VOL = 0.20
     print(f"Optimizing: Target Volatility {TARGET_VOL:.0%} with Broad Diversification...")
 
+    # Monthly plan parameters (USD). The ETFs are bought through IBKR's Recurring Investment
+    # feature, which needs at least USD 10 per line, so every ETF weight must be at least
+    # MIN_LINE_USD / MONTHLY_CONTRIBUTION. BTC is not eligible for that feature and is
+    # bought separately each month.
+    MONTHLY_CONTRIBUTION = 185  # USD per month
+    MIN_LINE_USD = 10  # IBKR recurring-investment minimum per security
+    min_line_weight = MIN_LINE_USD / MONTHLY_CONTRIBUTION  # ~5.4% at 185
+    # Bonds and gold stay pinned (the original design), but at the line floor if that is higher than 2%.
+    hedge_pin = max(0.02, min_line_weight)
+
     cov_matrix = returns.cov()
     mean_returns = returns.mean().to_numpy()
     rf_rate = 0.035
@@ -65,24 +75,26 @@ def run_final_super_sim():
         # Macro Guardrails
         {'type': 'ineq', 'fun': lambda x: np.sum(x[:n_stocks]) - 0.50},  # Stocks Min 50%
         {'type': 'ineq', 'fun': lambda x: 0.96 - np.sum(x[:n_stocks])},  # Stocks Max 96%
-        {'type': 'ineq', 'fun': lambda x: np.sum(x[n_stocks:n_stocks + n_bonds]) - 0.02},  # Bonds Min 2%
-        {'type': 'ineq', 'fun': lambda x: np.sum(x[n_stocks + n_bonds:n_stocks + n_bonds + n_gold]) - 0.02},  # Gold Min 2%
+        {'type': 'ineq', 'fun': lambda x: np.sum(x[n_stocks:n_stocks + n_bonds]) - hedge_pin},  # Bonds Min
+        {'type': 'ineq', 'fun': lambda x: np.sum(x[n_stocks + n_bonds:n_stocks + n_bonds + n_gold]) - hedge_pin},  # Gold Min
         {'type': 'ineq', 'fun': lambda x: np.sum(x[-n_crypto:]) - 0.03},  # Crypto Min 3%
         {'type': 'ineq', 'fun': lambda x: 0.08 - np.sum(x[-n_crypto:])}  # Crypto Max 8%
     ]
 
-    # BOUNDS: Force 3% Min on ALL Stocks (Diversity) "No stock left behind"
+    # BOUNDS: every ETF must be buyable as a recurring line, so its minimum weight is the
+    # larger of the design minimum (3% equities, 2% bonds/gold) and the USD 10 line floor.
+    stock_min = max(0.03, min_line_weight)
     bounds = []
     for i in range(n_assets):
         if i < n_stocks:
-            # It is a Stock: Force 3% Minimum
-            bounds.append((0.03, 0.96))
+            # It is a Stock: at least stock_min
+            bounds.append((stock_min, 0.96))
         elif i < n_stocks + n_bonds:
-            # It is a Bond: pinned at exactly 2% (lower == upper bound)
-            bounds.append((0.02, 0.02))
+            # It is a Bond: pinned at exactly hedge_pin (lower == upper bound)
+            bounds.append((hedge_pin, hedge_pin))
         elif i < n_stocks + n_bonds + n_gold:
-            # It is Gold: pinned at exactly 2% (lower == upper bound)
-            bounds.append((0.02, 0.02))
+            # It is Gold: pinned at exactly hedge_pin (lower == upper bound)
+            bounds.append((hedge_pin, hedge_pin))
         else:
             # It is Crypto: 3% to 8%
             bounds.append((0.03, 0.08))
@@ -229,18 +241,18 @@ def run_final_super_sim():
     plt.grid(axis='y', alpha=0.3)
     plt.show()
 
-    # 6. MONTHLY INVESTMENT BREAKDOWN
-    # !! IMPORTANT !!
-    # This is a placeholder value. Please change it to your actual monthly investment amount.
-    monthly_investment_twd = 8000
+    # 6. MONTHLY INVESTMENT BREAKDOWN (USD)
+    # ETFs -> IBKR Recurring Investment lines (min USD 10 each, enforced by the bounds above).
+    # BTC  -> bought outside IBKR each month; the model's BTC amount is the target, and any
+    #         crypto bought beyond it is not counted as part of this portfolio.
+    print("\n" + "=" * 70)
+    print(f"{'MONTHLY INVESTMENT PLAN (USD)':^70}")
+    print(f"(Based on a total of {MONTHLY_CONTRIBUTION:,.2f} USD per month)")
+    print("=" * 70)
+    print(f"{'Ticker':<10} {'Asset Type':<15} {'Weight (%)':<12} {'Amount (USD)':<14} {'Channel'}")
+    print("-" * 70)
 
-    print("\n" + "=" * 55)
-    print(f"{'MONTHLY INVESTMENT PLAN (TWD)':^55}")
-    print(f"(Based on a total of {monthly_investment_twd:,.0f} TWD)")
-    print("=" * 55)
-    print(f"{'Ticker':<10} {'Asset Type':<15} {'Weight (%)':<12} {'Amount (TWD)'}")
-    print("-" * 55)
-
+    etf_total = 0.0
     for t in all_tickers:
         if t in core_stocks:
             a_type = "Core Stock"
@@ -254,13 +266,20 @@ def run_final_super_sim():
             a_type = "Crypto"
 
         w = portfolio_weights[t]
-        investment_per_asset = monthly_investment_twd * w
-        if w > 0.00000000000000000001:
-            print(f"{t:<10} {a_type:<15} {w:>10.2%}      {investment_per_asset:,.0f} TWD")
+        investment_per_asset = MONTHLY_CONTRIBUTION * w
+        if t in crypto:
+            channel = "manual (outside IBKR)"
+        else:
+            channel = "IBKR recurring"
+            etf_total += investment_per_asset
+            if investment_per_asset < MIN_LINE_USD - 1e-6:
+                channel += f"  <-- BELOW USD {MIN_LINE_USD} MINIMUM"
+        print(f"{t:<10} {a_type:<15} {w:>10.2%}      {investment_per_asset:>9.2f}      {channel}")
 
-    print("=" * 55)
-    print("\nNOTE: Your broker may restrict trading or fractional sizing for some of these assets.")
-    print("You will need to decide how to handle those allocations.")
+    print("-" * 70)
+    print(f"{'IBKR recurring lines total':<40} {etf_total:>9.2f} USD")
+    print(f"{'Manual crypto buy':<40} {MONTHLY_CONTRIBUTION - etf_total:>9.2f} USD")
+    print("=" * 70)
 
 
 if __name__ == "__main__":

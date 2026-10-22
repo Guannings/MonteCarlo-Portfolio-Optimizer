@@ -442,10 +442,12 @@ The code computes this for both the raw dollar values and the CAGRs.
 
 $$A_i = B \times w_i$$
 
-The simplest formula in the codebase. If your monthly budget is 8,000 TWD and SPYM's optimized weight is 60%, then you put `8,000 × 0.60 = 4,800 TWD` into SPYM that month.
+The simplest formula in the codebase. If your monthly budget is 185 USD and SPYM's optimized weight is 55%, then you put `185 × 0.55 ≈ 102 USD` into SPYM that month.
+
+The budget also feeds back into the bounds: IBKR's Recurring Investment feature needs at least 10 USD per security, so no ETF can have a weight below `10 / 185 ≈ 5.4%`. The script computes that floor from `MONTHLY_CONTRIBUTION` and `MIN_LINE_USD` and raises the equity minimum and the bond/gold pin to it when it is higher than the design minimums.
 
 ```python
-investment_per_asset = monthly_investment_twd * w
+investment_per_asset = MONTHLY_CONTRIBUTION * w
 ```
 
 ---
@@ -462,7 +464,7 @@ Now that we know what each formula calculates, here is what SLSQP does with Form
 6. **Repeat:** Go back to step 2 with the new weights. Each loop gets closer to the optimum.
 7. **Stop:** When the improvement from one loop to the next is smaller than `0.0000000001` (the tolerance), declare the current weights as the optimal solution.
 
-Before any of this, the script runs a quick feasibility check: it minimizes Formula 5 (volatility) under the same bounds and guardrails to find the lowest volatility the constraints allow. If that floor is above the target, the return-maximization problem has no solution and the script stops with the floor printed, instead of reporting a non-converged allocation. (On 2020–2025 data the guardrails below put that floor at roughly 18.9%.) The min-volatility portfolio is also used as the starting point for the return maximization, since it is guaranteed to satisfy every constraint.
+Before any of this, the script runs a quick feasibility check: it minimizes Formula 5 (volatility) under the same bounds and guardrails to find the lowest volatility the constraints allow. If that floor is above the target, the return-maximization problem has no solution and the script stops with the floor printed, instead of reporting a non-converged allocation. (On 2020–2025 data, with bonds and gold pinned at 2%, that floor is roughly 18.9%; with the 10 USD line floor raising the pins to about 5.4%, it drops to roughly 17.8%.) The min-volatility portfolio is also used as the starting point for the return maximization, since it is guaranteed to satisfy every constraint.
 
 The key advantage of SLSQP over simpler methods: it respects all the rules (constraints) *during* the search, not as an afterthought. It never proposes a solution where weights don't add up to 100% or where volatility exceeds 20% — those are baked into every step.
 
@@ -470,23 +472,23 @@ The key advantage of SLSQP over simpler methods: it respects all the rules (cons
 
 Constraints Applied: The model enforces layered "guardrails" to shape a realistic allocation:
 
-a. **Equities (SPYM, QQQ, VEA):** Each stock must hold at least 3%. Combined equity allocation is bounded between 50% and 96%.
+a. **Equities (SPYM, QQQ, VEA):** Each stock must hold at least 3%, or the 10 USD line floor (~5.4% at a 185 USD budget) if that is higher. Combined equity allocation is bounded between 50% and 96%.
 
-b. **Bonds (AGG):** Locked at a minimum 2% allocation to guarantee a baseline stability layer.
+b. **Bonds (AGG):** Pinned at exactly 2%, or the 10 USD line floor if that is higher, to guarantee a baseline stability layer.
 
-c. **Gold (GLDM):** Locked at a minimum 2% allocation to guarantee a baseline inflation hedge.
+c. **Gold (GLDM):** Pinned at exactly 2%, or the 10 USD line floor if that is higher, to guarantee a baseline inflation hedge.
 
 d. **Crypto (BTC-USD):** Bounded between 3% and 8%, allowing speculative upside while capping tail risk.
 
 e. **The sum of all weights must strictly equal 100%.**
 
-Because bonds and gold are effectively pinned at their minimums (2% each) and crypto is capped at 8%, the optimizer funnels the vast majority of the remaining weight (~88%) into the three equity ETFs. This is by design: the guardrails ensure that hedges are always present, but the optimizer is free to aggressively pursue returns within the equity bucket.
+Because bonds and gold are pinned at their minimums (~5.4% each at the 185 USD budget) and crypto is capped at 8%, the optimizer funnels the vast majority of the remaining weight (~81%) into the three equity ETFs. This is by design: the guardrails ensure that hedges are always present, but the optimizer is free to aggressively pursue returns within the equity bucket.
 
 **5. How Weights Are Output**
 
 After optimization, the script prints a detailed allocation table showing each asset's ticker, category (Core Stock, New Recruit, Bond, Gold, or Crypto), its optimized weight as a percentage, and the dollar value that weight represents on a \$100,000 portfolio. Assets are grouped by their role so the user can immediately see the equity-heavy tilt vs. the hedge and crypto layers.
 
-The script also produces a **Monthly Investment Breakdown** at the end. Given a user-defined monthly contribution (in TWD), it multiplies each asset's optimized weight by the monthly budget to show exactly how much to allocate per asset each month. This translates the abstract percentage weights into a concrete, actionable investment plan.
+The script also produces a **Monthly Investment Breakdown** at the end. Given `MONTHLY_CONTRIBUTION` (185 USD by default), it multiplies each asset's optimized weight by the monthly budget to show exactly how much to allocate per asset each month, and tags each line with its channel: the five ETFs are set up as IBKR Recurring Investment lines (minimum 10 USD each, which the bounds guarantee), while BTC is not eligible for that feature and is bought by hand each month. The BTC line is the amount this portfolio counts; any crypto bought beyond it is outside the plan.
 
 **6. Monte Carlo Simulation (The "Stress Test")**
 
