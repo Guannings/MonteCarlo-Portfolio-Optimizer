@@ -80,7 +80,7 @@ python latest_code.py
 
 This project is a quantitative analysis tool designed to construct a mathematically optimal investment portfolio. Unlike traditional "rule of thumb" investing (e.g., the 60/40 split), this model utilizes Modern Portfolio Theory (MPT) and Convex Optimization to solve for the highest possible return within a defined risk budget.
 
-The system targets a specific volatility profile (18% annualized risk) and validates the strategy by simulating 1,000,000 potential market futures over a 5-year horizon using Geometric Brownian Motion (GBM).
+The system targets a specific volatility profile (20% annualized risk) and validates the strategy by simulating 1,000,000 potential market futures over a 5-year horizon using Geometric Brownian Motion (GBM).
 
 **2. The Problem Statement**
 
@@ -120,7 +120,7 @@ Risk Guardrail: To maintain professional risk standards, this model implements a
 
 The core of the project is a Python-based optimization algorithm (`scipy.optimize.minimize` with the SLSQP method). Instead of guessing weights, the model solves a mathematical problem:
 
-*"Find the exact combination of these 6 assets that maximizes return, subject to the constraint that total Portfolio Volatility cannot exceed 18%."*
+*"Find the exact combination of these 6 assets that maximizes return, subject to the constraint that total Portfolio Volatility cannot exceed 20%."*
 
 The optimizer iterates through possible weight combinations and converges on the allocation that delivers the highest expected annual return while staying within the volatility ceiling.
 
@@ -234,7 +234,7 @@ In the code:
 port_vol = np.sqrt(np.dot(weights.T, np.dot(cov_matrix, weights))) * np.sqrt(252)
 ```
 
-The constraint then checks: `18% - port_vol ≥ 0`. In plain English: "the portfolio's volatility must stay at or below 18%."
+The constraint then checks: `20% - port_vol ≥ 0`. In plain English: "the portfolio's volatility must stay at or below 20%."
 
 ---
 
@@ -455,16 +455,18 @@ investment_per_asset = monthly_investment_twd * w
 Now that we know what each formula calculates, here is what SLSQP does with Formulas 4 (return), 5 (volatility), and 6 (sum-to-one) to find the optimal weights:
 
 1. **Start:** Set all 6 weights to equal (≈16.7% each).
-2. **Evaluate:** Plug the weights into Formula 4 (return) and Formula 5 (volatility). Check if all rules are satisfied (weights sum to 1, volatility ≤ 18%, each weight within its min/max bounds).
+2. **Evaluate:** Plug the weights into Formula 4 (return) and Formula 5 (volatility). Check if all rules are satisfied (weights sum to 1, volatility ≤ 20%, each weight within its min/max bounds).
 3. **Approximate:** Build a simplified "curved surface" (quadratic approximation) of the return formula near the current weights. This surface is easier to do math on than the real thing.
 4. **Solve the sub-problem:** On this simplified surface, find the direction that improves the return the most while keeping all constraints satisfied. This gives a set of tiny adjustments: "increase SPYM by 0.3%, decrease AGG by 0.1%," etc.
 5. **Step:** Apply those adjustments to the weights.
 6. **Repeat:** Go back to step 2 with the new weights. Each loop gets closer to the optimum.
 7. **Stop:** When the improvement from one loop to the next is smaller than `0.0000000001` (the tolerance), declare the current weights as the optimal solution.
 
-The key advantage of SLSQP over simpler methods: it respects all the rules (constraints) *during* the search, not as an afterthought. It never proposes a solution where weights don't add up to 100% or where volatility exceeds 18% — those are baked into every step.
+Before any of this, the script runs a quick feasibility check: it minimizes Formula 5 (volatility) under the same bounds and guardrails to find the lowest volatility the constraints allow. If that floor is above the target, the return-maximization problem has no solution and the script stops with the floor printed, instead of reporting a non-converged allocation. (On 2020–2025 data the guardrails below put that floor at roughly 18.9%.) The min-volatility portfolio is also used as the starting point for the return maximization, since it is guaranteed to satisfy every constraint.
 
-**Why SLSQP and not other solvers?** Portfolio optimization is a *constrained* problem: the weights must sum to exactly 1.0, each weight must stay within its bounds, and the portfolio volatility must stay under a ceiling. Many popular optimizers (e.g., gradient descent, Adam) are designed for *unconstrained* problems and would require penalty terms or workarounds to handle these rules. SLSQP handles equality constraints (weights sum to 1), inequality constraints (volatility ≤ 18%, stock allocation ≥ 50%), and box bounds (each weight between its min and max) natively in a single unified framework. This makes it both simpler to set up and more numerically reliable for this class of problem.
+The key advantage of SLSQP over simpler methods: it respects all the rules (constraints) *during* the search, not as an afterthought. It never proposes a solution where weights don't add up to 100% or where volatility exceeds 20% — those are baked into every step.
+
+**Why SLSQP and not other solvers?** Portfolio optimization is a *constrained* problem: the weights must sum to exactly 1.0, each weight must stay within its bounds, and the portfolio volatility must stay under a ceiling. Many popular optimizers (e.g., gradient descent, Adam) are designed for *unconstrained* problems and would require penalty terms or workarounds to handle these rules. SLSQP handles equality constraints (weights sum to 1), inequality constraints (volatility ≤ 20%, stock allocation ≥ 50%), and box bounds (each weight between its min and max) natively in a single unified framework. This makes it both simpler to set up and more numerically reliable for this class of problem.
 
 Constraints Applied: The model enforces layered "guardrails" to shape a realistic allocation:
 

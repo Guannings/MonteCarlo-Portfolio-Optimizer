@@ -42,8 +42,8 @@ def run_final_super_sim():
     returns = prices.pct_change().dropna()
     print("Data Ready.\n")
 
-    # 2. OPTIMIZATION (Target Vol 18% + Diversity)
-    TARGET_VOL = 0.18
+    # 2. OPTIMIZATION (Target Vol 20% + Diversity)
+    TARGET_VOL = 0.20
     print(f"Optimizing: Target Volatility {TARGET_VOL:.0%} with Broad Diversification...")
 
     cov_matrix = returns.cov()
