@@ -10,6 +10,9 @@ compared with the script's real settings.
 import contextlib
 import io
 import math
+import os
+import runpy
+import sys
 from statistics import NormalDist
 
 import matplotlib.pyplot as plt
@@ -17,9 +20,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import TICKERS, load, made_up_download
+import conftest
+from conftest import SCRIPTS, TICKERS, load, made_up_download
 
-SETTINGS = {'START': '2020-01-01', 'END': '2026-01-01', 'TARGET_VOL': 0.20, 'MONTHLY_CONTRIBUTION': 185,
+# START is the made-up market's first day, so that its history does not count as starting late
+SETTINGS = {'START': '2021-01-01', 'END': '2023-07-01', 'TARGET_VOL': 0.20, 'MONTHLY_CONTRIBUTION': 185,
             'MIN_LINE_USD': 10, 'N_SIMS': 1_000_000, 'SEED': 42, 'MIN_RETURN_DAYS': 240, 'MAX_GAP_DAYS': 7}
 FLOOR = 10 / 185  # the USD 10 line minimum as a share of the USD 185 monthly contribution
 TYPES = {'SPYM': "Core Stock", 'QQQ': "Core Stock", 'VEA': "New Recruit", 'AGG': "Bond", 'GLDM': "Gold",
@@ -207,6 +212,15 @@ def test_a_larger_contribution_brings_back_the_design_minimums(script, monkeypat
     assert "(Based on a total of 1,000.00 USD per month)" in printed
 
 
+def test_with_no_minimum_per_line_the_design_minimums_apply(script, monkeypatch):
+    """MIN_LINE_USD = 0 is a setting like any other: 3% for each stock fund, 2% for bonds and for gold."""
+    monkeypatch.setattr(script, "MIN_LINE_USD", 0)
+    monkeypatch.setattr(script, "TARGET_VOL", 0.60)
+    result, _ = run(script)
+    by_hand = {'SPYM': 0.03, 'QQQ': 0.82, 'VEA': 0.03, 'AGG': 0.02, 'GLDM': 0.02, 'BTC-USD': 0.08}
+    assert result['weights'] == pytest.approx(by_hand, abs=1e-7)
+
+
 def test_when_bitcoin_has_the_lowest_return_it_is_held_at_its_minimum(script, monkeypatch):
     """The other end of the Bitcoin range, and the most the stocks can ever hold: 93%, inside their 96% limit."""
     falling = {'BTC-USD': -0.0005}
@@ -257,10 +271,13 @@ def test_a_contribution_too_small_for_the_minimum_sizes_stops_the_run(script, mo
 
 @pytest.mark.parametrize("contribution, line", [(0, 10), (-5, 10), (185, -1)])
 def test_a_contribution_of_nothing_is_refused_in_words(script, monkeypatch, contribution, line):
+    asked = []
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: asked.append(1) or made_up_download())
     monkeypatch.setattr(script, "MONTHLY_CONTRIBUTION", contribution)
     monkeypatch.setattr(script, "MIN_LINE_USD", line)
     with pytest.raises(script.PlanError, match="MONTHLY_CONTRIBUTION has to be above zero"):
         run(script)
+    assert asked == []  # found out before anything is downloaded
 
 
 def test_the_stocks_as_a_group_stay_inside_their_own_limits_whatever_the_contribution(script, monkeypatch):
@@ -331,26 +348,77 @@ def test_a_whole_calendar_year_is_enough(script, monkeypatch):
     assert result['return_days'] == 249
 
 
-def test_a_price_of_zero_stops_the_run(script, monkeypatch):
-    monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download(zero=('VEA', 403)))
-    assert made_up_download(zero=('VEA', 403))['Close']['VEA'].iloc[403] == 0  # a weekday, so the row is kept
-    with pytest.raises(script.PlanError, match="a price of zero or less came back for VEA"):
+@pytest.mark.parametrize("ticker, value", [('VEA', 0.0), ('BTC-USD', 0.0), ('SPYM', -3.5), ('GLDM', float("inf"))])
+def test_a_price_that_cannot_be_a_price_stops_the_run(script, monkeypatch, ticker, value):
+    faulty = made_up_download(bad_price=(ticker, 403, value))
+    assert faulty.index[403].day_of_week < 5 and faulty['Close'][ticker].iloc[403] == value  # a weekday, so the row is kept
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: faulty)
+    with pytest.raises(script.PlanError) as stopped:
         run(script)
+    assert f"a price that is zero, negative or not a number came back for {ticker}." in str(stopped.value)
 
 
-def test_a_hole_in_one_ticker_is_pointed_out(script, monkeypatch):
-    """Twenty-one days without a QQQ price: the run goes on, and says between which two days nothing is shared."""
-    monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download(hole=('QQQ', 300, 320)))
-    index = pd.date_range("2021-01-01", periods=900, freq="D")
-    weekdays = index[index.day_of_week < 5]
-    before, after = weekdays[weekdays < index[300]][-1], weekdays[weekdays > index[320]][0]
+INDEX = pd.date_range("2021-01-01", periods=900, freq="D")
+WEEKDAYS = INDEX[INDEX.day_of_week < 5]
+
+
+def around(first_row, last_row):
+    """The last shared day before a hole over those rows and the first one after it."""
+    return WEEKDAYS[WEEKDAYS < INDEX[first_row]][-1], WEEKDAYS[WEEKDAYS > INDEX[last_row]][0]
+
+
+def warning_for(before, after):
+    return (f"WARNING: no shared prices between {before:%Y-%m-%d} and {after:%Y-%m-%d} "
+            f"({(after - before).days} days). The move across that gap counts as one day's return.")
+
+
+def test_every_hole_in_the_prices_is_pointed_out(script, monkeypatch):
+    """Two funds each miss a stretch: the run goes on, and says for each between which two days nothing is shared."""
+    holes = [('QQQ', 300, 320), ('AGG', 600, 611)]
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download(holes=holes))
     result, printed = run(script)
-    assert (f"WARNING: no shared prices between {before:%Y-%m-%d} and {after:%Y-%m-%d} "
-            f"({(after - before).days} days). The move across that gap counts as one day's return.") in printed
-    assert (after - before).days > 21 and "MONTHLY INVESTMENT PLAN" in printed
+    for _, first, last in holes:
+        before, after = around(first, last)
+        assert (after - before).days > last - first + 1
+        assert warning_for(before, after) in printed
+    assert printed.count("WARNING") == 2 and "MONTHLY INVESTMENT PLAN" in printed
     monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download())
     _, usual = run(script)
-    assert "WARNING" not in usual  # weekends and the like are not holes
+    assert "WARNING" not in usual  # weekends are not holes, and the history starts on START
+
+
+def test_a_week_without_prices_is_let_pass_and_eight_days_are_not(script, monkeypatch):
+    monday = next(row for row in range(100, 120) if INDEX[row].day_of_week == 0)
+    # nothing from Tuesday to Friday: the next shared day is the Monday after, 7 days on
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download(holes=[('VEA', monday + 1, monday + 4)]))
+    assert (around(monday + 1, monday + 4)[1] - INDEX[monday]).days == 7
+    _, printed = run(script)
+    assert "WARNING" not in printed
+    # nothing until the Tuesday after: 8 days
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download(holes=[('VEA', monday + 1, monday + 7)]))
+    before, after = around(monday + 1, monday + 7)
+    assert before == INDEX[monday] and (after - before).days == 8
+    _, printed = run(script)
+    assert warning_for(before, after) in printed and printed.count("WARNING") == 1
+
+
+def test_a_hole_right_after_the_first_day_is_seen_too(script, monkeypatch):
+    """The first price day is Friday 1 January 2021; nothing is shared again until the 19th."""
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: made_up_download(holes=[('GLDM', 1, 17)]))
+    _, printed = run(script)
+    assert "WARNING: no shared prices between 2021-01-01 and 2021-01-19 (18 days)." in printed
+
+
+def test_a_history_that_starts_late_is_pointed_out(script, monkeypatch):
+    """START asks for prices from June 2020; the made-up funds only exist from 1 January 2021, 214 days later."""
+    monkeypatch.setattr(script, "START", '2020-06-01')
+    _, printed = run(script)
+    assert ("WARNING: the first day on which all 6 assets have a price is 2021-01-01, 214 days after START "
+            "(2020-06-01).") in printed
+    assert (pd.Timestamp("2021-01-01") - pd.Timestamp("2020-06-01")).days == 214
+    monkeypatch.setattr(script, "START", '2020-12-25')  # a week before: holidays do that
+    _, printed = run(script)
+    assert "WARNING" not in printed
 
 
 def test_a_ceiling_below_what_the_limits_allow_stops_the_run(script, monkeypatch):
@@ -396,14 +464,59 @@ def test_an_optimizer_that_did_not_converge_stops_the_run(script, monkeypatch):
     assert len(calls) == 1
 
 
+def test_a_lowest_volatility_that_is_not_a_number_stops_the_run(script, monkeypatch):
+    def blank(number, result):
+        if number == 1:
+            result.x = np.full(6, np.nan)
+
+    minimize, calls = recording(script, blank)
+    monkeypatch.setattr(script, "minimize", minimize)
+    with pytest.raises(script.PlanError, match="the feasibility check did not converge"):
+        run(script)
+    assert len(calls) == 1
+
+
 def test_a_search_that_gave_up_once_is_started_again_from_where_it_stopped(script, monkeypatch):
     minimize, calls = recording(script, failing(2))
     monkeypatch.setattr(script, "minimize", minimize)
     result, _ = run(script)
     assert len(calls) == 3
     assert np.array_equal(calls[2]['start'], calls[1]['answer'])
-    assert calls[2]['options'] == calls[1]['options']
+    assert calls[1]['options']['tol'] == 1e-10 and calls[2]['options']['tol'] == 1e-9  # a notch looser
+    assert {k: v for k, v in calls[2]['options'].items() if k != 'tol'} == \
+           {k: v for k, v in calls[1]['options'].items() if k != 'tol'}
     assert result['weights'] == pytest.approx(PUBLISHED_WEIGHTS, abs=1e-6)
+
+
+# A made-up market on which SLSQP, at the tolerance the script asks for, reports failure while standing
+# on the answer (found by an independent reviewer among 2,500 random markets; SciPy 1.17 on a Mac).
+STALLING_MARKET = {
+    'SPYM': (0.0004104124779924545, 0.02801324029644527, 0.011694556074443873),
+    'QQQ': (-0.00048180448022493134, 0.007921321212944908, -0.0034977585890297058),
+    'VEA': (0.0012350463993912692, 0.032246218842713545, 0.0025408824021471766),
+    'AGG': (0.0009363576863807937, 0.03259858540788561, 0.014501896704260024),
+    'GLDM': (0.00020912006612138937, 0.012929023245853037, 0.0006109577783786393),
+    'BTC-USD': (0.0009719572751573617, 0.009706166815418329, 0.0008792729902148069),
+    'TLT': (7.264293231368622e-06, 0.003975478798126832, -0.00022050392394062346),
+}
+
+
+def test_a_market_on_which_the_search_gives_up_by_itself_still_gets_its_plan(script, monkeypatch):
+    """Whether the first attempt gives up here depends on the machine's arithmetic, so both outcomes are
+    accepted; what must hold is that a plan comes out, and that a second attempt did not move the answer."""
+    monkeypatch.setattr(conftest, "MARKET", STALLING_MARKET)
+    stalling = made_up_download(seed=1102, days=500)
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: stalling)
+    minimize, calls = recording(script)
+    monkeypatch.setattr(script, "minimize", minimize)
+    result, printed = run(script)
+    assert "MONTHLY INVESTMENT PLAN" in printed
+    weights = np.array(list(result['weights'].values()))
+    assert weights.sum() == pytest.approx(1, abs=1e-9) and result['volatility'] <= 0.20 + 1e-6
+    assert len(calls) in (2, 3)
+    if len(calls) == 3:
+        assert calls[2]['options']['tol'] == 1e-9
+        assert calls[2]['answer'] == pytest.approx(calls[1]['answer'], abs=1e-8)
 
 
 BEST = [PUBLISHED_WEIGHTS[t] for t in TICKERS]
@@ -465,6 +578,22 @@ def test_an_allowed_answer_passes_the_same_check(script, monkeypatch):
     result, _ = run(script)
     assert result['weights'] == pytest.approx(dict(zip(TICKERS, allowed)))
     assert result['volatility'] < 0.20
+    assert result['at_limit'] == ['AGG (pinned)', 'GLDM (pinned)']
+
+
+def test_a_weight_close_to_a_limit_is_not_reported_as_on_it(script, monkeypatch):
+    """Half a point above its minimum and half a point below its maximum."""
+    near = [0.50, 1 - 0.50 - (FLOOR + 0.005) - 2 * FLOOR - 0.075, FLOOR + 0.005, FLOOR, FLOOR, 0.075]
+    assert sum(near) == pytest.approx(1) and volatility_of(near) < 0.20
+
+    def replace(number, result):
+        if number == 2:
+            result.x = np.array(near)
+
+    minimize, _ = recording(script, replace)
+    monkeypatch.setattr(script, "minimize", minimize)
+    result, _ = run(script)
+    assert result['at_limit'] == ['AGG (pinned)', 'GLDM (pinned)']
 
 
 # ------------------------------------------------------------- the projection
@@ -515,6 +644,10 @@ def test_the_simulation_is_1260_days_of_compounding_from_100000(script):
     assert simulated['ci_upper_ret'] == pytest.approx(np.percentile(rates, 97.5), rel=1e-9)
     assert simulated['chance_of_loss'] == (endings < 100000).mean()
     assert 0 < simulated['chance_of_loss'] < 0.5
+    # the worst of the 504,000 simulated days is the day with the lowest shock
+    worst = math.exp(average - variance / 2 + math.sqrt(variance) * shocks.min()) - 1
+    assert result['worst_simulated_day'] == pytest.approx(worst, rel=1e-9)
+    assert -0.10 < worst < -0.04 and shocks.min() < -4
     # the Sharpe ratio as the script defines it: average yearly rate over 3.5%, per unit of yearly volatility
     assert simulated['sharpe'] == pytest.approx((rates.mean() - 0.035) / math.sqrt(variance * 252), rel=1e-9)
 
@@ -554,9 +687,11 @@ def test_the_worst_day_reported_is_the_worst_day_of_the_mix(script):
     assert worst['return'] == pytest.approx(mix.min(), abs=1e-12) and worst['return'] < 0
     assert worst['day'] == returns.index[mix.argmin()]
     assert worst['in_volatilities'] == pytest.approx(-mix.min() / math.sqrt(variance), rel=1e-9)
-    assert f"Worst day of this mix in that history: {mix.min():.2%} on {returns.index[mix.argmin()]:%Y-%m-%d}," in printed
-    assert f"{worst['in_volatilities']:.1f} times its daily volatility. The bell curve has no such days." in printed
+    assert (f"Worst day of this mix in that history: {mix.min():.2%} on {returns.index[mix.argmin()]:%Y-%m-%d} "
+            f"({worst['in_volatilities']:.1f} times its daily volatility).") in printed
+    assert f"Worst of the 378,000 simulated days: {result['worst_simulated_day']:.2%}." in printed  # 1,260 x 300
     assert 2 < worst['in_volatilities'] < 6  # the made-up market is itself a bell curve, so nothing extreme here
+    assert result['worst_simulated_day'] < 0
 
 
 def test_the_printed_figures_are_the_returned_ones(script):
@@ -683,6 +818,28 @@ def test_charts_go_to_the_folder_named_and_nowhere_else(script, tmp_path):
     assert plt.get_fignums() == []  # saved charts are closed, not left open
 
 
+def test_charts_can_be_saved_over_those_of_an_earlier_run(script, tmp_path):
+    for _ in range(2):
+        code, _ = run_main(script, "--sims", "150", "--charts", str(tmp_path / "charts"))
+        assert code == 0
+    assert sorted(p.name for p in (tmp_path / "charts").iterdir()) == ["distribution.png", "spaghetti.png"]
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder the user cannot write to")
+def test_a_folder_that_cannot_be_written_is_found_out_before_anything_is_downloaded(script, monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(script.yf, "download", lambda *a, **k: asked.append(1) or made_up_download())
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o555)
+    try:
+        code, printed = run_main(script, "--sims", "150", "--charts", str(locked))
+    finally:
+        locked.chmod(0o755)
+    assert code == 1 and "ERROR: the folder for the charts cannot be written to" in printed
+    assert asked == [] and "Downloading" not in printed
+
+
 def test_a_folder_that_cannot_be_made_is_found_out_before_anything_is_downloaded(script, monkeypatch, tmp_path):
     asked = []
     monkeypatch.setattr(script.yf, "download", lambda *a, **k: asked.append(1) or made_up_download())
@@ -707,6 +864,19 @@ def test_a_plain_run_still_saves_the_path_chart_where_it_was_started(script, tmp
 
 
 # ----------------------------------------------------------------- the options
+
+@pytest.mark.parametrize("download, code", [(made_up_download, 0), (lambda: made_up_download(empty=['QQQ']), 1)])
+def test_run_as_a_program_the_script_ends_with_the_exit_code_of_the_run(monkeypatch, tmp_path, download, code):
+    """The last line of the file: 0 after a plan, 1 after an error, for whoever calls it from a shell script."""
+    import yfinance
+    monkeypatch.setattr(yfinance, "download", lambda *a, **k: download())
+    monkeypatch.setattr(sys, "argv", ["latest_code.py", "--sims", "150", "--no-plots"])
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as ended:
+        with contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(str(SCRIPTS / "latest_code.py"), run_name="__main__")
+    assert ended.value.code == code
+
 
 def test_the_options_reach_the_run(script, monkeypatch):
     seen = {}

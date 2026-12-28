@@ -45,15 +45,15 @@ def load(name):
 
 
 def made_up_download(tickers=TICKERS, days=900, seed=7, order=None, empty=(), drop=(), means=None,
-                     hole=None, zero=None):
+                     holes=(), bad_price=None):
     """A frame like yfinance's answer for `tickers`.
 
     order: the column order (alphabetical when left out, as yfinance gives it)
     empty: tickers whose column is there but holds no price (a failed download)
     drop:  tickers whose column is missing altogether
     means: average daily moves to use for some tickers in place of the ones in MARKET
-    hole:  (ticker, first row, last row): that ticker has no price on those rows
-    zero:  (ticker, row): that ticker's price is 0 on that row
+    holes: (ticker, first row, last row) for each stretch of rows on which a ticker has no price
+    bad_price: (ticker, row, value): that ticker's price on that row is replaced by the value
     """
     rng = np.random.default_rng(seed)
     index = pd.date_range("2021-01-01", periods=days, freq="D")
@@ -74,10 +74,10 @@ def made_up_download(tickers=TICKERS, days=900, seed=7, order=None, empty=(), dr
         if ticker != 'BTC-USD':
             price = np.where(weekend, np.nan, price)
         closes[ticker] = price
-    if hole:
-        closes[hole[0]][hole[1]:hole[2] + 1] = np.nan
-    if zero:
-        closes[zero[0]][zero[1]] = 0.0
+    for ticker, first, last in holes:
+        closes[ticker][first:last + 1] = np.nan
+    if bad_price:
+        closes[bad_price[0]][bad_price[1]] = bad_price[2]
 
     # The other price fields wobble around the close by up to a few percent, each in its own way, so
     # that a script reading the wrong field gets different returns. They come from a generator of

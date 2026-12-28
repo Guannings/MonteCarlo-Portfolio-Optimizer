@@ -15,7 +15,7 @@ The script was checked and corrected in December 2026; the changes are listed un
 
 This script is currently configured to run **1,000,000 (1 Million)** Monte Carlo simulations.
 
-* **System Requirements:** About **10 GB of free memory**. The run holds one array of 1,261 × 1,000,000 numbers. Measured on a laptop with 24 GB of memory, it peaked at 10.3 GB and took 23 seconds.
+* **System Requirements:** About **10 GB of free memory**. The run holds one array of 1,261 × 1,000,000 numbers. Measured on a laptop with 24 GB of memory, it peaked at 10.2 GB and took 20 seconds.
 * **Risk:** On a machine without that much free memory, the system may slow the run down or stop it.
 
 **Recommendation for Standard Users:**
@@ -170,11 +170,11 @@ You could try random combinations for hours, but SLSQP is the algorithm that doe
 
 **Every Math Formula in This Code, Explained From Scratch**
 
-Below is every formula the code uses, listed in the order they appear. No prior math knowledge is assumed. If you know what addition and multiplication are, you can follow this.
+Below is every formula the code uses. The first 18 are listed in the order the script uses them; the 19th, added in December 2026, is a check on the simulation. No prior math knowledge is assumed. If you know what addition and multiplication are, you can follow this.
 
 ---
 
-**Formula 1: Daily Return** ([line 129](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L129))
+**Formula 1: Daily Return** ([line 134](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L134))
 
 $$r_t = \frac{P_t - P_{t-1}}{P_{t-1}}$$
 
@@ -190,7 +190,7 @@ returns = prices.pct_change().dropna()
 
 ---
 
-**Formula 2: Mean Daily Return** ([line 153](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L153))
+**Formula 2: Mean Daily Return** ([line 166](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L166))
 
 $$\mu = \frac{1}{N}\sum_{i=1}^{N} r_i$$
 
@@ -208,7 +208,7 @@ mean_returns = returns.mean().to_numpy()
 
 ---
 
-**Formula 3: Covariance Matrix** ([line 152](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L152))
+**Formula 3: Covariance Matrix** ([line 165](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L165))
 
 $$\text{Cov}(A, B) = \frac{1}{N-1}\sum_{i=1}^{N}(r_i^A - \mu^A)(r_i^B - \mu^B)$$
 
@@ -228,7 +228,7 @@ cov_matrix = returns.cov()
 
 ---
 
-**Formula 4: Expected Portfolio Return (Objective Function)** ([lines 157–158](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L157-L158))
+**Formula 4: Expected Portfolio Return (Objective Function)** ([lines 170–171](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L170-L171))
 
 $$R_p = \left(\sum_{i=1}^{6} w_i \cdot \mu_i\right) \times 252$$
 
@@ -249,7 +249,7 @@ def get_return(weights):
 
 ---
 
-**Formula 5: Portfolio Volatility (Risk Constraint)** ([lines 161–163](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L161-L163))
+**Formula 5: Portfolio Volatility (Risk Constraint)** ([lines 174–176](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L174-L176))
 
 $$\sigma_p = \sqrt{\mathbf{w}^\top \Sigma \mathbf{w}}  \times \sqrt{252}$$
 
@@ -277,7 +277,7 @@ The constraint then checks: `20% - port_vol ≥ 0`. In plain English: "the portf
 
 ---
 
-**Formula 6: Sum-to-One Constraint** ([line 166](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L166))
+**Formula 6: Sum-to-One Constraint** ([line 179](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L179))
 
 $$\sum_{i=1}^{6} w_i = 1$$
 
@@ -291,7 +291,7 @@ The `'eq'` means "equality constraint." The function `np.sum(x) - 1` must equal 
 
 ---
 
-**Formula 7: Portfolio Daily Return (for Monte Carlo)** ([line 296](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L296))
+**Formula 7: Portfolio Daily Return (for Monte Carlo)** ([line 310](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L310))
 
 $$R_{p,\text{daily}} = \sum_{i=1}^{6} w_i \cdot \mu_i$$
 
@@ -305,7 +305,7 @@ port_ret = np.dot(final_weights, mean_returns)
 
 ---
 
-**Formula 8: Portfolio Variance** ([line 297](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L297))
+**Formula 8: Portfolio Variance** ([line 311](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L311))
 
 $$\sigma_p^2 = \mathbf{w}^\top \Sigma \mathbf{w}$$
 
@@ -317,7 +317,7 @@ port_cov = np.dot(final_weights.T, np.dot(cov_matrix, final_weights))
 
 ---
 
-**Formula 9: Portfolio Standard Deviation** ([line 298](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L298))
+**Formula 9: Portfolio Standard Deviation** ([line 312](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L312))
 
 $$\sigma_p = \sqrt{\sigma_p^2}$$
 
@@ -329,7 +329,7 @@ port_std = np.sqrt(port_cov)
 
 ---
 
-**Formula 10: GBM Drift** ([line 300](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L300))
+**Formula 10: GBM Drift** ([line 314](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L314))
 
 $$\text{drift} = \mu_p - \tfrac{1}{2}\sigma_p^2$$
 
@@ -349,7 +349,7 @@ drift = port_ret - 0.5 * port_cov
 
 ---
 
-**Formula 11: Random Shocks (Z-scores)** ([line 309](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L309))
+**Formula 11: Random Shocks (Z-scores)** ([line 323](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L323))
 
 $$Z \sim \mathcal{N}(0, 1)$$
 
@@ -367,7 +367,7 @@ The numbers are written straight into the array that will hold the paths, so no 
 
 ---
 
-**Formula 12: Daily Growth Factor (GBM Core)** ([lines 310–312](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L310-L312))
+**Formula 12: Daily Growth Factor (GBM Core)** ([lines 325–327](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L325-L327))
 
 $$G_t = e^{\text{drift} + \sigma_p \cdot Z_t}$$
 
@@ -392,7 +392,7 @@ The same formula in three steps, each overwriting the array it works on: multipl
 
 ---
 
-**Formula 13: Path Simulation (Compounding)** ([lines 313–314](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L313-L314))
+**Formula 13: Path Simulation (Compounding)** ([lines 328–329](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L328-L329))
 
 $$S_t = S_{t-1} \times G_t$$
 
@@ -409,7 +409,7 @@ price_paths[1:] *= total_val
 
 ---
 
-**Formula 14: CAGR (Compound Annual Growth Rate)** ([line 319](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L319))
+**Formula 14: CAGR (Compound Annual Growth Rate)** ([line 334](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L334))
 
 $$\text{CAGR} = \left(\frac{S_T}{S_0}\right)^{1/T} - 1$$
 
@@ -431,7 +431,7 @@ This is computed for each of the 1,000,000 simulations, producing 1,000,000 diff
 
 ---
 
-**Formula 15: Sharpe Ratio** ([line 321](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L321))
+**Formula 15: Sharpe Ratio** ([line 336](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L336))
 
 $$S = \frac{\bar{R}_p - R_f}{\sigma_p \cdot \sqrt{252}}$$
 
@@ -449,7 +449,7 @@ sharpe = (mean_cagr - rf_rate) / (port_std * np.sqrt(252))
 
 ---
 
-**Formula 16: Annualized Volatility** ([line 334](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L334))
+**Formula 16: Annualized Volatility** ([line 349](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L349))
 
 $$\sigma_{\text{annual}} = \sigma_{\text{daily}} \times \sqrt{252}$$
 
@@ -461,7 +461,7 @@ port_std * np.sqrt(252)
 
 ---
 
-**Formula 17: 95% Confidence Interval (Percentiles)** ([lines 325–328](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L325-L328))
+**Formula 17: 95% Confidence Interval (Percentiles)** ([lines 340–343](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L340-L343))
 
 ```math
 \text{CI}_{95\%} = \big[ P_{2.5}, \quad P_{97.5} \big]
@@ -482,13 +482,13 @@ The code computes this for both the raw dollar values and the CAGRs.
 
 ---
 
-**Formula 18: Monthly Allocation** ([line 439](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L439))
+**Formula 18: Monthly Allocation** ([line 456](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L456))
 
 $$A_i = B \times w_i$$
 
 The simplest formula in the codebase. If your monthly budget is 185 USD and SPYM's optimized weight is 55%, then you put `185 × 0.55 ≈ 102 USD` into SPYM that month.
 
-The budget also feeds back into the bounds: IBKR's Recurring Investment feature needs at least 10 USD per security, so no ETF can have a weight below `10 / 185 ≈ 5.4%`. The script computes that floor from `MONTHLY_CONTRIBUTION` and `MIN_LINE_USD` and raises the equity minimum and the bond/gold pin to it when it is higher than the design minimums.
+The budget also feeds back into the bounds: the Recurring Investment feature of Interactive Brokers (IBKR) needs at least 10 USD per security, so no ETF can have a weight below `10 / 185 ≈ 5.4%`. The script computes that floor from `MONTHLY_CONTRIBUTION` and `MIN_LINE_USD` and raises the equity minimum and the bond/gold pin to it when it is higher than the design minimums.
 
 ```python
 investment_per_asset = MONTHLY_CONTRIBUTION * w
@@ -496,11 +496,11 @@ investment_per_asset = MONTHLY_CONTRIBUTION * w
 
 ---
 
-**Formula 19: The Same Figures Without Simulating** ([lines 85–87](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L85-L87))
+**Formula 19: The Same Figures Without Simulating** ([lines 86–88](https://github.com/Guannings/MonteCarlo-Portfolio-Optimizer/blob/main/Gemini_generated%20_codes/Monte-Carlo%20Sim/latest_code.py#L86-L88))
 
-$$\ln\frac{S_T}{S_0} \sim \mathcal{N}(T \cdot \text{drift}, T \cdot \sigma_p^2)$$
+$$\ln\frac{S_n}{S_0} \sim \mathcal{N}(n \cdot \text{drift}, n \cdot \sigma_p^2)$$
 
-Formula 13 multiplies 1,260 daily growth factors together. Taking the logarithm turns that product into a sum: the log of (ending value ÷ starting value) is the sum of 1,260 independent numbers, each `drift + σ_p × Z`. A sum of independent bell-curve numbers is itself a bell curve, with a mean 1,260 times the daily drift and a variance 1,260 times the daily variance. ($T$ is the number of days, 1,260.)
+Formula 13 multiplies 1,260 daily growth factors together. Taking the logarithm turns that product into a sum: the log of (ending value ÷ starting value) is the sum of 1,260 independent numbers, each `drift + σ_p × Z`. A sum of independent bell-curve numbers is itself a bell curve, with a mean 1,260 times the daily drift and a variance 1,260 times the daily variance. ($n$ is the number of days, 1,260.)
 
 ```python
 drift = port_ret - 0.5 * port_cov
@@ -532,7 +532,7 @@ Now that we know what each formula calculates, here is what SLSQP does with Form
 
 Before any of this, the script runs a quick feasibility check: it minimizes Formula 5 (volatility) under the same bounds and guardrails to find the lowest volatility the constraints allow. If that floor is above the target, the return-maximization problem has no solution and the script stops with the floor printed, instead of reporting a non-converged allocation. (On 2020–2025 data, with bonds and gold pinned at 2%, that floor is roughly 18.9%; with the 10 USD line floor raising the pins to about 5.4%, it drops to roughly 17.8%.) The min-volatility portfolio is also used as the starting point for the return maximization, since it is guaranteed to satisfy every constraint.
 
-The script also stops, without printing a plan, when a price series fails to download or holds a price of zero, when the assets share fewer than 240 daily returns (about a year), when the minimum sizes add up to more than 100% of the portfolio (which happens below 51.55 USD a month), or when the optimizer reports twice in a row that it did not settle on an answer.
+The script also stops, without printing a plan, when a price series fails to download or holds a price that cannot be one (zero, negative, not a number), when the assets share fewer than 240 daily returns (about a year), when the minimum sizes add up to more than 100% of the portfolio (which happens below 51.55 USD a month), or when the optimizer does not settle on an answer (the search for the best mix is given a second attempt first).
 
 The key advantage of SLSQP over simpler methods: the rules (constraints) are part of the problem it solves at every step, not a penalty added afterwards. Its intermediate guesses may still step outside a rule, so the script checks the final answer itself (the weights add up to 100%, every limit is met, the volatility is at or under 20%) and stops if any of that fails.
 
@@ -585,7 +585,7 @@ Every path is drawn from the same two numbers: the portfolio's average daily ret
 
 Three things the simulated paths leave out:
 
-- **Days like the worst ones in the price history.** Daily moves in the simulation follow a bell curve. The worst day of this mix in the price history was a fall of 11.27% on 2020-03-12, about 9 times its daily volatility. A bell curve with that volatility does not produce such a day.
+- **Days like the worst ones in the price history.** Daily moves in the simulation follow a bell curve. The worst day of this mix in the price history was a fall of 11.27% on 2020-03-12, about 9 times its daily volatility. The worst of the 1.26 billion simulated days was a fall of 7.26%.
 - **The way the plan is run.** The simulation keeps the mix at its target weights every day, at no cost. The plan itself only adds money once a month.
 - **Monthly contributions.** Each path starts from \$100,000 and nothing is added. (`portfolio_optimizer.py`, described below, does simulate contributions.)
 
@@ -594,8 +594,8 @@ Every path is built from those two numbers alone, so the figures can also be wor
 | | 1,000,000 paths | 10,000 paths | By formula |
 |---|---|---|---|
 | Mean annual return | 20.01% | 20.02% | 19.99% |
-| 95% CI, lower end (2.5th percentile) | \$101,574 | \$102,494 | \$101,481 |
-| 95% CI, upper end (97.5th percentile) | \$586,448 | \$585,277 | \$585,764 |
+| 95% range, lower end (2.5th percentile) | \$101,574 | \$102,494 | \$101,481 |
+| 95% range, upper end (97.5th percentile) | \$586,448 | \$585,277 | \$585,764 |
 | Paths ending below the starting \$100,000 | 2.30% | 2.10% | 2.31% |
 
 10,000 paths give a mean of 20.02% where a million give 20.01%.
@@ -670,8 +670,8 @@ Paths ending below $100,000:      2.30%
 ==================================================
 Assumes daily returns over the next 5 years come from a bell curve with the
 average and the volatility of 2020-01-03 to 2025-12-31.
-Worst day of this mix in that history: -11.27% on 2020-03-12,
-8.9 times its daily volatility. The bell curve has no such days.
+Worst day of this mix in that history: -11.27% on 2020-03-12 (8.9 times its daily volatility).
+Worst of the 1,260,000,000 simulated days: -7.26%.
 
 --------------------------------------------------
         CHECK: THE SAME FIGURES BY FORMULA        
@@ -714,15 +714,15 @@ The allocation rule was not changed. Checked on the same downloaded prices, the 
 
 **In the script**
 
-- It now stops, without printing a plan, when a price series fails to download or holds a price of zero, when the assets share fewer than 240 daily returns, when the minimum sizes add up to more than 100% of the portfolio, when the optimizer fails twice in a row to settle on an answer, or when its answer does not keep the rules. Before, a ticker that failed to download left the script printing weights computed from no prices (16.67% for each of the three stock funds, 68.8% in all) and a projection of `nan`, and it then failed while drawing a chart.
+- It now stops, without printing a plan, when a price series fails to download or holds a price that cannot be one, when the assets share fewer than 240 daily returns, when the minimum sizes add up to more than 100% of the portfolio, when the optimizer does not settle on an answer (the search for the best mix is given a second attempt first), or when its answer does not keep the rules. Before, a ticker that failed to download left the script printing weights computed from no prices (16.67% for each of the three stock funds, 68.8% in all) and a projection of `nan`, and it then failed while drawing a chart.
 - The random numbers start from a fixed seed, so a run on the same prices can be repeated. `--sims`, `--seed`, `--no-plots` and `--charts` were added. The settings changed most often (the dates, the volatility ceiling, the monthly amount, the minimum per fund, the number of paths and the seed) are now at the top of the file.
-- New lines in the output: the dates of the price history used, a warning when those dates have a hole of more than a week, the weights that sit on a limit, the volatility reached next to the lowest the limits allow, the share of paths ending below the starting value, what the projection assumes, the worst day of the mix in the price history, and the same figures worked out by formula.
+- New lines in the output: the dates of the price history used, a warning when those dates have a hole of more than a week or start later than asked for, the weights that sit on a limit, the volatility reached next to the lowest the limits allow, the share of paths ending below the starting value, what the projection assumes, the worst day of the mix in the price history next to the worst simulated day, and the same figures worked out by formula.
 - The two ends of the 95% range are labelled as the 2.5th and 97.5th percentiles. They were labelled "Worst Case" and "Best Case"; 2.5% of the paths end lower and 2.5% end higher. The title of that block says "PROJECTED" where it said "PREDICTED". The labels inside the two charts were left as they were.
-- `portfolio_optimizer.py` stops on a failed download or a failed optimization as well, and its simulation fills one array instead of two, which halves its memory and leaves its numbers unchanged.
+- `portfolio_optimizer.py` stops on a failed download, too little price history or a failed optimization as well, and its simulation fills one array instead of two, which halves its memory and leaves its numbers unchanged.
 
 **On this page**
 
-- "Minimum 32GB RAM" described an earlier version of the script. Measured now: 10.3 GB. The processor requirement was dropped: the run takes 23 seconds on a laptop.
+- "Minimum 32GB RAM" described an earlier version of the script. Measured now: 10.2 GB. The processor requirement was dropped: the run takes 20 seconds on a laptop.
 - The 18 "line N" links pointed at a version of the file from March 2026, before the labelling fix of October 2026, and the code shown under five of the formulas was no longer in the script. Both now follow the current file, and a test fails if they drift.
 - "Real-time" prices: the script uses a fixed window of daily prices.
 - "Validates the strategy" and "Stress Test": the simulation carries the historical average and volatility forward (see [What the simulation adds](#what-the-simulation-adds)); it does not test the weights.
@@ -735,7 +735,7 @@ The allocation rule was not changed. Checked on the same downloaded prices, the 
 **In the repository**
 
 - 27 earlier scripts and an earlier case study moved to [`legacy/`](Gemini_generated%20_codes/Monte-Carlo%20Sim/legacy/). Three files whose names were question marks were renamed, because Windows does not allow that character in a file name.
-- Tests on a made-up market, a GitHub workflow that runs them on every change, `requirements.txt`, and `requirements-lock.txt` with the package versions behind the saved run.
+- Tests on a made-up market, a GitHub workflow that runs them on every pull request and every push to `main`, `requirements.txt`, and `requirements-lock.txt` with the package versions behind the saved run.
 
 ====================================================================================
 

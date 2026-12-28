@@ -65,7 +65,8 @@ def load_prices(all_tickers, start, end):
                         f"{MIN_RETURN_DAYS} are needed.")
     bad = [t for t in all_tickers if not (np.isfinite(prices[t]) & (prices[t] > 0)).all()]
     if bad:
-        raise PlanError(f"a price of zero or less came back for {', '.join(bad)}. Nothing was optimised.")
+        raise PlanError(f"a price that is zero, negative or not a number came back for {', '.join(bad)}. "
+                        "Nothing was optimised.")
     return prices
 
 
@@ -107,6 +108,10 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
             os.makedirs(charts_dir, exist_ok=True)
         except OSError as error:
             raise PlanError(f"the folder for the charts cannot be made ({error}).")
+        if not os.access(charts_dir, os.W_OK):
+            raise PlanError(f"the folder for the charts cannot be written to ({charts_dir}).")
+    if MONTHLY_CONTRIBUTION <= 0 or MIN_LINE_USD < 0:
+        raise PlanError("MONTHLY_CONTRIBUTION has to be above zero, and MIN_LINE_USD cannot be negative.")
     print("--- Starting FINAL 'Super-Portfolio' Simulation ---")
 
     # 1. DEFINE THE 6 ASSETS
@@ -129,12 +134,22 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
     returns = prices.pct_change().dropna()
     print(f"Data Ready: {len(returns):,} daily returns, "
           f"{returns.index[0]:%Y-%m-%d} to {returns.index[-1]:%Y-%m-%d}.\n")
+    # Two things the dates above can hide: a stretch without prices for one of the assets, and
+    # an asset whose history starts late, which shortens the history used for all of them.
+    warned = False
     gaps = prices.index.to_series().diff().dt.days
-    if gaps.max() > MAX_GAP_DAYS:
-        after = gaps.idxmax()
+    for after in gaps.index[gaps > MAX_GAP_DAYS]:
         before = prices.index[prices.index.get_loc(after) - 1]
         print(f"WARNING: no shared prices between {before:%Y-%m-%d} and {after:%Y-%m-%d} "
-              f"({int(gaps.max())} days). The move across that gap counts as one day's return.\n")
+              f"({int(gaps[after])} days). The move across that gap counts as one day's return.")
+        warned = True
+    late = (prices.index[0] - pd.Timestamp(START, tz=prices.index.tz)).days
+    if late > MAX_GAP_DAYS:
+        print(f"WARNING: the first day on which all {n_assets} assets have a price is "
+              f"{prices.index[0]:%Y-%m-%d}, {late} days after START ({START}).")
+        warned = True
+    if warned:
+        print()
 
     # 2. OPTIMIZATION (Target Vol 20% + Diversity)
     print(f"Optimizing: Target Volatility {percent(TARGET_VOL)} with Broad Diversification...")
@@ -143,8 +158,6 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
     # through IBKR's Recurring Investment feature, which needs at least USD 10 per line, so
     # every ETF weight must be at least MIN_LINE_USD / MONTHLY_CONTRIBUTION. BTC is not
     # eligible for that feature and is bought separately each month.
-    if MONTHLY_CONTRIBUTION <= 0 or MIN_LINE_USD < 0:
-        raise PlanError("MONTHLY_CONTRIBUTION has to be above zero, and MIN_LINE_USD cannot be negative.")
     min_line_weight = MIN_LINE_USD / MONTHLY_CONTRIBUTION  # ~5.4% at 185
     # Bonds and gold stay pinned (the original design), but at the line floor if that is higher than 2%.
     hedge_pin = max(0.02, min_line_weight)
@@ -222,9 +235,10 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
     # Start the return maximisation from the min-vol portfolio, which is guaranteed feasible.
     res = minimize(get_return, min_vol_res.x, method='SLSQP', bounds=bounds, constraints=cons, tol=1e-10)
     if not res.success:
-        # SLSQP can give up one step short of the answer. One more start, from where it stopped, settles
-        # that case; if it fails again the run stops.
-        res = minimize(get_return, res.x, method='SLSQP', bounds=bounds, constraints=cons, tol=1e-10)
+        # SLSQP sometimes reports failure while standing on the answer: the last step it wants is smaller
+        # than its tolerance can resolve. One more start from where it stopped, with the tolerance a notch
+        # looser, settles those cases. The answer is checked against the rules below either way.
+        res = minimize(get_return, res.x, method='SLSQP', bounds=bounds, constraints=cons, tol=1e-9)
     if not res.success:
         raise PlanError(f"the optimizer did not converge ({res.message}). No plan is printed.")
     final_weights = res.x
@@ -307,6 +321,7 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
     price_paths = np.empty((n_days + 1, n_sims))
     price_paths[0] = total_val
     rng.standard_normal((n_days, n_sims), out=price_paths[1:])
+    lowest_shock = price_paths[1:].min()  # the most extreme bad day among all the simulated ones
     price_paths[1:] *= port_std
     price_paths[1:] += drift
     np.exp(price_paths[1:], out=price_paths[1:])
@@ -345,8 +360,10 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
                  'in_volatilities': abs(history[worst_at]) / port_std}
     print("Assumes daily returns over the next 5 years come from a bell curve with the")
     print(f"average and the volatility of {returns.index[0]:%Y-%m-%d} to {returns.index[-1]:%Y-%m-%d}.")
-    print(f"Worst day of this mix in that history: {worst_day['return']:.2%} on {worst_day['day']:%Y-%m-%d},")
-    print(f"{worst_day['in_volatilities']:.1f} times its daily volatility. The bell curve has no such days.")
+    worst_simulated_day = np.exp(drift + port_std * lowest_shock) - 1
+    print(f"Worst day of this mix in that history: {worst_day['return']:.2%} on {worst_day['day']:%Y-%m-%d} "
+          f"({worst_day['in_volatilities']:.1f} times its daily volatility).")
+    print(f"Worst of the {n_days * n_sims:,} simulated days: {worst_simulated_day:.2%}.")
 
     # The same figures without simulating. They are what the numbers above settle on as
     # n_sims grows, so the two blocks should agree to within the simulation's own noise.
@@ -473,6 +490,7 @@ def run_final_super_sim(n_sims=None, seed=None, show=True, charts_dir=None):
         },
         'exact': exact,
         'worst_day': worst_day,
+        'worst_simulated_day': worst_simulated_day,
         'plan': plan,
     }
 

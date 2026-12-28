@@ -34,8 +34,8 @@ Paths ending below $100,000:      2.30%
 ==================================================
 Assumes daily returns over the next 5 years come from a bell curve with the
 average and the volatility of 2020-01-03 to 2025-12-31.
-Worst day of this mix in that history: -11.27% on 2020-03-12,
-8.9 times its daily volatility. The bell curve has no such days.
+Worst day of this mix in that history: -11.27% on 2020-03-12 (8.9 times its daily volatility).
+Worst of the 1,260,000,000 simulated days: -7.26%.
 
 --------------------------------------------------
         CHECK: THE SAME FIGURES BY FORMULA        

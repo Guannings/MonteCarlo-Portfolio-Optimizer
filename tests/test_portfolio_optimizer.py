@@ -9,13 +9,15 @@ tests were written for, so changing an amount in the script does not fail them.
 import contextlib
 import io
 import math
+import runpy
+import sys
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import load, made_up_download
+from conftest import SCRIPTS, load, made_up_download
 
 TICKERS = ['SPYM', 'QQQ', 'VEA', 'TLT', 'GLDM']
 SETTINGS = {'TICKERS': TICKERS, 'TARGET_VOLATILITY': 0.14, 'RISK_FREE_RATE': 0.035, 'MONTHLY_CONTRIBUTION': 185,
@@ -268,6 +270,35 @@ def test_the_charts_are_drawn_even_with_fewer_than_200_paths(script):
     assert rates_chart.axes[0].get_xlabel() == 'Annual Return (money-weighted, IRR)'
 
 
+@pytest.mark.filterwarnings("ignore:FigureCanvasAgg is non-interactive")
+def test_the_charts_show_a_random_200_paths_and_the_yearly_rates(script):
+    quiet(script.main, n_sims=260)
+    paths, _, days = script.run_monte_carlo(PUBLISHED_MU, PUBLISHED_SIGMA, 5, 260)
+    endings = paths[-1]
+    rates = script.money_weighted_annual_return(endings, 5, days)
+    paths_chart, rates_chart = [plt.figure(number) for number in plt.get_fignums()]
+
+    lines = paths_chart.axes[0].get_lines()
+    drawn = np.array([line.get_ydata()[-1] for line in lines if line.get_label() != 'Mean Path'])
+    assert len(drawn) == 200
+    for value in drawn:  # each drawn path is one of the 260 ...
+        assert np.isclose(endings, value, rtol=1e-6).any()
+    first_200 = endings[:200]
+    assert not all(np.isclose(first_200, value, rtol=1e-6).any() for value in drawn)  # ... and not simply the first 200
+    mean_path = next(line for line in lines if line.get_label() == 'Mean Path')
+    assert mean_path.get_ydata()[-1] == pytest.approx(endings.mean(), rel=1e-6)
+
+    axis = rates_chart.axes[0]
+    bars = axis.patches
+    assert bars[0].get_x() == pytest.approx(rates.min(), abs=1e-6)  # the yearly rates, not the ending values
+    assert bars[-1].get_x() + bars[-1].get_width() == pytest.approx(rates.max(), abs=1e-6)
+    marks = {line.get_label(): line.get_xdata()[0] for line in axis.get_lines()}
+    lower, upper = np.percentile(rates, 2.5), np.percentile(rates, 97.5)
+    assert marks == pytest.approx({f"Mean Return: {rates.mean():.1%}": rates.mean(),
+                                   f"95% Lower Limit: {lower:.1%}": lower,
+                                   f"95% Upper Limit: {upper:.1%}": upper}, abs=1e-6)
+
+
 # ------------------------------------------------------------ the command line
 
 @pytest.mark.filterwarnings("ignore:FigureCanvasAgg is non-interactive")
@@ -292,6 +323,18 @@ def test_the_command_line_reports_a_failed_run_and_says_so_in_its_exit_code(scri
     code, printed = quiet(script.command_line, ["--sims", "200", "--no-plots"])
     assert code == 1 and "\nERROR: No prices came back for VEA" in printed
     assert "OPTIMIZED ALLOCATION" not in printed
+
+
+@pytest.mark.parametrize("empty, code", [((), 0), (('TLT',), 1)])
+def test_run_as_a_program_the_script_ends_with_the_exit_code_of_the_run(monkeypatch, empty, code):
+    """The last line of the file: 0 after a run, 1 after an error."""
+    import yfinance
+    monkeypatch.setattr(yfinance, "download", lambda tickers, **k: made_up_download(tickers=tickers, empty=empty))
+    monkeypatch.setattr(sys, "argv", ["portfolio_optimizer.py", "--sims", "150", "--no-plots"])
+    with pytest.raises(SystemExit) as ended:
+        with contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(str(SCRIPTS / "portfolio_optimizer.py"), run_name="__main__")
+    assert ended.value.code == code
 
 
 def test_a_mistake_that_is_not_about_the_data_is_not_swallowed(script, monkeypatch):

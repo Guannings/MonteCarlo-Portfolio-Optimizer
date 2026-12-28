@@ -68,8 +68,10 @@ def figures(name):
         'formula_upper': one(r"95% CI Upper:\s+\$([\d,]+)"),
         'formula_below': one(r"Ending below \$100,000: (\d+\.\d\d)%"),
         'worst_fall': one(r"Worst day of this mix in that history: -(\d+\.\d\d)% on"),
-        'worst_date': one(r"Worst day of this mix in that history: -\d+\.\d\d% on (\d{4}-\d\d-\d\d),"),
-        'worst_times': one(r"^(\d+\.\d) times its daily volatility"),
+        'worst_date': one(r"Worst day of this mix in that history: -\d+\.\d\d% on (\d{4}-\d\d-\d\d) \("),
+        'worst_times': one(r"\((\d+\.\d) times its daily volatility\)\.$"),
+        'simulated_days': one(r"^Worst of the ([\d,]+) simulated days: -\d+\.\d\d%\.$"),
+        'worst_simulated': one(r"^Worst of the [\d,]+ simulated days: -(\d+\.\d\d)%\.$"),
     }
 
 
@@ -103,14 +105,16 @@ def sentences():
         'days': f"with {FULL['days']} days the two differ by one part in {FULL['days']}",
         'window': f"over the price history used ({FULL['first_day']} to {FULL['last_day']})",
         'worst_day': f"The worst day of this mix in the price history was a fall of {FULL['worst_fall']}% on "
-                     f"{FULL['worst_date']}, about {float(FULL['worst_times']):.0f} times its daily volatility",
+                     f"{FULL['worst_date']}, about {float(FULL['worst_times']):.0f} times its daily volatility. The "
+                     f"worst of the {int(FULL['simulated_days'].replace(',', '')) / 1e9:.2f} billion simulated days "
+                     f"was a fall of {FULL['worst_simulated']}%",
         'gap': f"At a million paths they differ by "
                f"{abs(float(FULL['mean']) - float(FULL['formula_mean'])):.2f} percentage points on the mean "
                "annual return and by about a tenth of a percent on the two dollar figures",
         'row_mean': f"| Mean annual return | {FULL['mean']}% | {QUICK['mean']}% | {FULL['formula_mean']}% |",
-        'row_lower': f"| 95% CI, lower end (2.5th percentile) | \\${FULL['lower']} | \\${QUICK['lower']} | "
+        'row_lower': f"| 95% range, lower end (2.5th percentile) | \\${FULL['lower']} | \\${QUICK['lower']} | "
                      f"\\${FULL['formula_lower']} |",
-        'row_upper': f"| 95% CI, upper end (97.5th percentile) | \\${FULL['upper']} | \\${QUICK['upper']} | "
+        'row_upper': f"| 95% range, upper end (97.5th percentile) | \\${FULL['upper']} | \\${QUICK['upper']} | "
                      f"\\${FULL['formula_upper']} |",
         'row_below': f"| Paths ending below the starting \\$100,000 | {FULL['below']}% | {QUICK['below']}% | "
                      f"{FULL['formula_below']}% |",
@@ -171,8 +175,9 @@ def test_what_the_sentences_take_for_granted():
     # "by about a tenth of a percent on the two dollar figures"
     for simulated, formula in ((FULL['lower'], FULL['formula_lower']), (FULL['upper'], FULL['formula_upper'])):
         assert 0.0005 < abs(dollars(simulated) / dollars(formula) - 1) < 0.0015
-    # "A bell curve with that volatility does not produce such a day": more than six volatilities is one day in a billion
-    assert float(FULL['worst_times']) > 6
+    # "the 1.26 billion simulated days": 1,260 days on each of a million paths, and 100 times fewer in the quick run
+    assert FULL['simulated_days'] == "1,260,000,000" and QUICK['simulated_days'] == "12,600,000"
+    assert float(FULL['worst_simulated']) < float(FULL['worst_fall'])  # what the two sentences are there to show
     # the window named on the page is the one in the script, and the run used all of it
     assert (setting("START"), setting("END")) == ("2020-01-01", "2026-01-01")
     assert "2020-01-01 to 2025-12-31" in README
