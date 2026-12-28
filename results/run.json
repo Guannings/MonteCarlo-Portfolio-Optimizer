@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-28",
+  "machine": "a laptop with 24 GB of memory",
+  "python": "3.13.11",
+  "packages": {
+    "numpy": "2.3.5",
+    "pandas": "2.2.3",
+    "scipy": "1.17.0",
+    "yfinance": "1.1.0",
+    "matplotlib": "3.10.8"
+  },
+  "measured_with": "/usr/bin/time -l (elapsed seconds, maximum resident set size)",
+  "runs": {
+    "latest_code_default": {
+      "command": "python latest_code.py --charts ../../results",
+      "paths": 1000000,
+      "seconds": 20.3,
+      "peak_memory_gb": 10.2,
+      "output": "output.txt",
+      "charts": [
+        "spaghetti.png",
+        "distribution.png"
+      ]
+    },
+    "latest_code_quick": {
+      "command": "python latest_code.py --sims 10000 --no-plots",
+      "paths": 10000,
+      "seconds": 1.6,
+      "peak_memory_gb": 0.3,
+      "output": "output_10000_paths.txt"
+    },
+    "latest_code_quick_with_charts": {
+      "command": "python latest_code.py --sims 10000 --charts FOLDER",
+      "paths": 10000,
+      "seconds": 1.7,
+      "peak_memory_gb": 0.4
+    },
+    "portfolio_optimizer_default": {
+      "command": "python portfolio_optimizer.py --no-plots",
+      "paths": 1000000,
+      "seconds": 18.4,
+      "peak_memory_gb": 10.3
+    }
+  }
+}

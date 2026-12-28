@@ -1,0 +1,7 @@
+# The versions the figures in results/ were produced with (Python 3.13), and the ones the tests run on.
+numpy==2.3.5
+pandas==2.2.3
+scipy==1.17.0
+yfinance==1.1.0
+matplotlib==3.10.8
+pytest==8.3.5

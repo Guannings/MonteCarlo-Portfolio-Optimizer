@@ -1,0 +1,64 @@
+--- Starting FINAL 'Super-Portfolio' Simulation ---
+Downloading data for 6 assets...
+Data Ready: 1,507 daily returns, 2020-01-03 to 2025-12-31.
+
+Optimizing: Target Volatility 20% with Broad Diversification...
+
+=======================================================
+             FINAL SUPER-PORTFOLIO WEIGHTS             
+=======================================================
+Ticker     Asset Type      Weight (%)   Value ($100k)
+-------------------------------------------------------
+SPYM       Core Stock          55.47%      $55,475
+QQQ        Core Stock          20.31%      $20,309
+VEA        New Recruit          5.41%      $5,405
+AGG        Bond                 5.41%      $5,405
+GLDM       Gold                 5.41%      $5,405
+BTC-USD    Crypto               8.00%      $8,000
+=======================================================
+At a limit: VEA (minimum), AGG (pinned), GLDM (pinned), BTC-USD (maximum).
+Volatility: 20.00%, ceiling 20% (reached). Lowest these limits allow: 17.83%.
+
+Running 1,000,000 Simulations...
+
+==================================================
+         PROJECTED PERFORMANCE (5 Years)          
+==================================================
+Mean Annual Return:   20.01%
+Annual Volatility:    20.00%
+Sharpe Ratio:         0.83
+--------------------------------------------------
+95% CI Lower (2.5th percentile):   $101,574 (CAGR: 0.31%)
+95% CI Upper (97.5th percentile):  $586,448 (CAGR: 42.44%)
+Paths ending below $100,000:      2.30%
+==================================================
+Assumes daily returns over the next 5 years come from a bell curve with the
+average and the volatility of 2020-01-03 to 2025-12-31.
+Worst day of this mix in that history: -11.27% on 2020-03-12 (8.9 times its daily volatility).
+Worst of the 1,260,000,000 simulated days: -7.26%.
+
+--------------------------------------------------
+        CHECK: THE SAME FIGURES BY FORMULA        
+--------------------------------------------------
+Mean Annual Return:   19.99%
+95% CI Lower:         $101,481 (CAGR: 0.29%)
+95% CI Upper:         $585,764 (CAGR: 42.41%)
+Ending below $100,000: 2.31%
+--------------------------------------------------
+
+======================================================================
+                    MONTHLY INVESTMENT PLAN (USD)                     
+(Based on a total of 185.00 USD per month)
+======================================================================
+Ticker     Asset Type      Weight (%)   Amount (USD)   Channel
+----------------------------------------------------------------------
+SPYM       Core Stock          55.47%         102.63      IBKR recurring
+QQQ        Core Stock          20.31%          37.57      IBKR recurring
+VEA        New Recruit          5.41%          10.00      IBKR recurring
+AGG        Bond                 5.41%          10.00      IBKR recurring
+GLDM       Gold                 5.41%          10.00      IBKR recurring
+BTC-USD    Crypto               8.00%          14.80      manual (outside IBKR)
+----------------------------------------------------------------------
+IBKR recurring lines total                  170.20 USD
+Manual crypto buy                            14.80 USD
+======================================================================
