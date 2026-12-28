@@ -7,7 +7,14 @@ Description:
     This script downloads historical financial data, optimizes a portfolio using
     Modern Portfolio Theory (Mean-Variance Optimization), and runs a
     Monte Carlo simulation to project future wealth accumulation via DCA.
+
+Usage:
+    python portfolio_optimizer.py                # NUM_SIMULATIONS paths (about 10 GB of memory at 1,000,000)
+    python portfolio_optimizer.py --sims 10000   # a quick run; the allocation is the same
 """
+
+import argparse
+import sys
 
 import numpy as np
 import pandas as pd
@@ -25,22 +32,36 @@ MONTHLY_CONTRIBUTION = 185  # USD
 INITIAL_CAPITAL = 1230  # USD
 SIM_YEARS = 5
 NUM_SIMULATIONS = 1000000
+MIN_RETURN_DAYS = 240  # refuse to optimise on less than about a year of shared history
+
+
+class PlanError(ValueError):
+    """The data or the optimizer gave nothing an allocation should be built on."""
 
 
 def get_data(tickers: List[str], start_date: str, end_date: str) -> pd.DataFrame:
-    """Downloads adjusted close prices from Yahoo Finance."""
+    """Downloads adjusted close prices from Yahoo Finance.
+
+    Stops with an error when a ticker comes back without prices: carrying on would hand the
+    optimizer an empty table, and it would answer with blanks instead of failing.
+    """
     print(f"Downloading data for: {tickers}...")
-    try:
-        data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=True, progress=False)
-        if isinstance(data.columns, pd.MultiIndex):
-            prices = data['Close']
-        else:
-            prices = data['Close'] if 'Close' in data.columns else data
-        # yfinance returns columns alphabetically; keep them in the declared ticker order
-        return prices[tickers].dropna()
-    except Exception as e:
-        print(f"Error parsing data: {e}")
-        return pd.DataFrame()
+    data = yf.download(tickers, start=start_date, end=end_date, auto_adjust=True, progress=False)
+    if data is None or len(data) == 0:
+        raise PlanError("The price download came back empty; check the connection and run it again.")
+    if isinstance(data.columns, pd.MultiIndex):
+        prices = data['Close']
+    else:
+        prices = data['Close'] if 'Close' in data.columns else data
+    missing = [t for t in tickers if t not in prices.columns or prices[t].notna().sum() == 0]
+    if missing:
+        raise PlanError(f"No prices came back for {', '.join(missing)}; run it again, or check the ticker.")
+    # yfinance returns columns alphabetically; keep them in the declared ticker order
+    prices = prices[tickers].dropna()
+    if len(prices) < MIN_RETURN_DAYS + 1:
+        raise PlanError(f"Only {max(len(prices) - 1, 0)} daily returns are shared by all {len(tickers)} assets "
+                        f"between {start_date} and {end_date}; at least {MIN_RETURN_DAYS} are needed.")
+    return prices
 
 
 def optimize_portfolio(mean_returns: pd.Series, cov_matrix: pd.DataFrame) -> np.ndarray:
@@ -74,8 +95,10 @@ def optimize_portfolio(mean_returns: pd.Series, cov_matrix: pd.DataFrame) -> np.
         init_guess, method='SLSQP', bounds=bounds, constraints=cons[:1], tol=1e-10
     )
     min_vol = TARGET_VOLATILITY - check_volatility(min_vol_result.x)
+    if not min_vol_result.success or not np.isfinite(min_vol):
+        raise PlanError(f"The feasibility check did not converge: {min_vol_result.message}")
     if min_vol > TARGET_VOLATILITY + 1e-6:
-        raise ValueError(
+        raise PlanError(
             f"TARGET_VOLATILITY = {TARGET_VOLATILITY:.1%} is not achievable with these bounds; "
             f"the minimum achievable volatility is {min_vol:.2%}. Raise the target or loosen the bounds."
         )
@@ -89,7 +112,7 @@ def optimize_portfolio(mean_returns: pd.Series, cov_matrix: pd.DataFrame) -> np.
         tol=1e-10
     )
     if not result.success:
-        print(f"WARNING: optimizer did not converge: {result.message}")
+        raise PlanError(f"The optimizer did not converge: {result.message}")
     return result.x
 
 
@@ -109,19 +132,20 @@ def run_monte_carlo(mu: float, sigma: float, years: int, n_sims: int) -> Tuple[n
     dt = 1 / 252
 
     drift = mu - 0.5 * (sigma ** 2)
-    # Daily growth factors built in place: Z -> drift*dt + sigma*sqrt(dt)*Z -> exp(...)
-    daily_returns = rng.standard_normal((n_days, n_sims))
-    daily_returns *= sigma * np.sqrt(dt)
-    daily_returns += drift * dt
-    np.exp(daily_returns, out=daily_returns)
-
+    # ONE (n_days + 1, n_sims) array, filled in place: row t first holds day t's growth factor
+    # (Z -> drift*dt + sigma*sqrt(dt)*Z -> exp(...)) and is then turned into the value on day t.
+    # Same numbers as keeping the growth factors in a second array, at half the memory.
     paths = np.empty((n_days + 1, n_sims))
     paths[0] = INITIAL_CAPITAL
+    rng.standard_normal((n_days, n_sims), out=paths[1:])
+    paths[1:] *= sigma * np.sqrt(dt)
+    paths[1:] += drift * dt
+    np.exp(paths[1:], out=paths[1:])
 
     contribution_days = [t for t in range(CONTRIBUTION_EVERY_N_DAYS, n_days, CONTRIBUTION_EVERY_N_DAYS)]
     total_invested = INITIAL_CAPITAL + MONTHLY_CONTRIBUTION * len(contribution_days)
     for t in range(1, n_days + 1):
-        paths[t] = paths[t - 1] * daily_returns[t - 1]
+        paths[t] *= paths[t - 1]
         if t % CONTRIBUTION_EVERY_N_DAYS == 0 and t < n_days:
             paths[t] += MONTHLY_CONTRIBUTION
 
@@ -159,7 +183,9 @@ def money_weighted_annual_return(ending_values: np.ndarray, years: int, contribu
     return g - 1
 
 
-def main():
+def main(n_sims=None, show=True):
+    n_sims = NUM_SIMULATIONS if n_sims is None else n_sims
+
     # 1. Data Ingestion
     prices = get_data(TICKERS, start_date='2020-01-01', end_date='2026-01-01')
     returns = prices.pct_change().dropna()
@@ -188,8 +214,8 @@ def main():
         print(f"{ticker:<6} : {weight:>6.1%}")
 
     # 3. Simulation
-    print(f"\n--- Running {NUM_SIMULATIONS} Monte Carlo Scenarios ---")
-    price_paths, invested, contribution_days = run_monte_carlo(opt_ret, opt_vol, SIM_YEARS, NUM_SIMULATIONS)
+    print(f"\n--- Running {n_sims} Monte Carlo Scenarios ---")
+    price_paths, invested, contribution_days = run_monte_carlo(opt_ret, opt_vol, SIM_YEARS, n_sims)
 
     ending_values = price_paths[-1]
 
@@ -205,6 +231,9 @@ def main():
     print(f"Mean money-weighted annual return (IRR): {mean_cagr:.2%}")
     print(f"95% CI of annual return: {ci_lower_ret:.2%} to {ci_upper_ret:.2%}")
 
+    if not show:
+        return
+
     # 4. VISUALIZATION (Professional Style)
 
     # --- CHART 1: SPAGHETTI PLOT ---
@@ -213,7 +242,7 @@ def main():
     norm = plt.Normalize(vmin=np.min(ending_values), vmax=np.max(ending_values))
 
     # Plot a subset of paths (e.g., 200) to avoid lag, colored by final outcome
-    indices = np.random.choice(NUM_SIMULATIONS, 200, replace=False)
+    indices = np.random.default_rng(42).choice(n_sims, min(200, n_sims), replace=False)
     for i in indices:
         plt.plot(price_paths[:, i], color=colormap(norm(ending_values[i])), alpha=0.4, linewidth=0.8)
 
@@ -255,5 +284,21 @@ def main():
     plt.show()
 
 
+def command_line(argv=None):
+    parser = argparse.ArgumentParser(description="Five-asset allocation and a five-year projection of monthly contributions.")
+    parser.add_argument('--sims', type=int, default=None,
+                        help=f"number of simulated paths (default {NUM_SIMULATIONS:,}; the allocation does not depend on it)")
+    parser.add_argument('--no-plots', action='store_true', help="skip the two charts")
+    args = parser.parse_args(argv)
+    if args.sims is not None and args.sims < 1:
+        parser.error("--sims must be at least 1")
+    try:
+        main(n_sims=args.sims, show=not args.no_plots)
+    except PlanError as error:
+        print(f"\nERROR: {error}")
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(command_line())
