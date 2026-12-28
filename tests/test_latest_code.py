@@ -664,11 +664,11 @@ def test_the_two_charts_show_the_paths_and_the_yearly_rates(script):
     assert axis.get_xlabel() == 'Annual Return (CAGR)' and axis.get_ylabel() == 'Probability'
 
 
+@pytest.mark.filterwarnings("ignore:FigureCanvasAgg is non-interactive")
 def test_with_more_than_200_paths_only_200_are_drawn(script):
-    run(script, n_sims=260, charts_dir="charts")
-    # the figures are closed once saved, so count on a run that leaves them open
-    with pytest.warns(UserWarning, match="non-interactive"):
-        run(script, n_sims=260, show=True)
+    # A run that opens its charts leaves them open, so they can be looked at here. (Without a
+    # screen matplotlib warns that it cannot show them on a Mac and says nothing on Linux.)
+    run(script, n_sims=260, show=True)
     lines = plt.figure(plt.get_fignums()[0]).axes[0].get_lines()
     assert len([line for line in lines if line.get_label() != 'Mean Path']) == 200
 
